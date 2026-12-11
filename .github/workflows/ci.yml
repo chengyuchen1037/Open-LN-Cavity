@@ -1,0 +1,36 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  verify:
+    name: Physics Unit Tests & Privacy Audit
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Check JS syntax
+        run: |
+          node --check js/i18n.js
+          node --check js/physics.js
+          node --check js/charts.js
+          node --check js/app.js
+          node --check scripts/privacy-check.js
+
+      - name: Run physics & bilingual DOM unit tests
+        run: npm test
+
+      - name: Run open-source privacy & secret audit
+        run: npm run privacy-check

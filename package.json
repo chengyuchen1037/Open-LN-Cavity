@@ -1,0 +1,32 @@
+{
+  "name": "open-ln-cavity",
+  "version": "1.0.0",
+  "description": "Interactive simulator for LiNbO3 WGM microcavity mode-scanning dynamics with coupled thermo-optic and photorefractive effects (Bilingual zh-CN / EN)",
+  "license": "MIT",
+  "author": "chengyuchen1037",
+  "homepage": "https://github.com/chengyuchen1037/Open-LN-Cavity#readme",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/chengyuchen1037/Open-LN-Cavity.git"
+  },
+  "bugs": {
+    "url": "https://github.com/chengyuchen1037/Open-LN-Cavity/issues"
+  },
+  "keywords": [
+    "lithium-niobate",
+    "whispering-gallery-mode",
+    "microcavity",
+    "microresonator",
+    "thermo-optic",
+    "photorefractive",
+    "nonlinear-optics",
+    "physics-simulation"
+  ],
+  "engines": {
+    "node": ">=18.0.0"
+  },
+  "scripts": {
+    "test": "node --test tests/physics.test.js",
+    "privacy-check": "node scripts/privacy-check.js"
+  }
+}

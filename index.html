@@ -1,0 +1,422 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-theme="light">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Open-LN-Cavity — 铌酸锂 (LN) WGM 微腔模式扫频非线性动力学交互仿真</title>
+  <meta name="description" content="Interactive 60 FPS simulator for LiNbO3 WGM microcavity mode-scanning nonlinear dynamics with coupled thermo-optic (Carmon 2004 OE) and photorefractive (Sun 2017 OE) effects. Bilingual zh-CN / EN." />
+  <meta name="keywords" content="lithium niobate, LiNbO3, whispering gallery mode, WGM, microcavity, microresonator, thermo-optic effect, photorefractive effect, optical bistability, nonlinear photonics, physics simulator" />
+  <meta property="og:type" content="website" />
+  <meta property="og:title" content="Open-LN-Cavity — Interactive LiNbO₃ WGM Microcavity Nonlinear Simulator" />
+  <meta property="og:description" content="Zero-dependency 60 FPS simulator coupling thermo-optic red-shift and photorefractive space-charge blue-shift in LiNbO₃ microresonators (Sweep/Roll modes, live keyboard tuning, zh/EN)." />
+  <meta property="og:url" content="https://github.com/chengyuchen1037/Open-LN-Cavity" />
+  <meta property="og:image" content="https://raw.githubusercontent.com/chengyuchen1037/Open-LN-Cavity/main/assets/social-preview.png" />
+  <meta property="og:image:width" content="1280" />
+  <meta property="og:image:height" content="640" />
+  <meta name="twitter:card" content="summary_large_image" />
+  <meta name="twitter:title" content="Open-LN-Cavity — LiNbO₃ WGM Microcavity Mode-Scanning Simulator" />
+  <meta name="twitter:description" content="Coupled thermo-optic (2004 OE) & photorefractive (2017 OE) dynamics in lithium niobate microcavities." />
+  <meta name="twitter:image" content="https://raw.githubusercontent.com/chengyuchen1037/Open-LN-Cavity/main/assets/social-preview.png" />
+  <link rel="stylesheet" href="css/styles.css" />
+</head>
+<body>
+  <div class="app-shell">
+    <!-- Top Header & Simulation Transport Controls -->
+    <header class="topbar">
+      <div class="brand-group">
+        <span class="brand-title">Open-LN-Cavity</span>
+        <span class="brand-badge" data-i18n="brandBadge">LiNbO₃ WGM 微腔扫频仿真</span>
+        <span class="brand-subtitle" data-i18n="brandSubtitle">光热效应 (Carmon 2004 OE) + 光折变空间电荷效应 (Sun 2017 OE) 耦合动力学</span>
+      </div>
+      <div class="toolbar-actions">
+        <button id="btnPlayPause" class="btn" type="button">⏸ 暂停仿真</button>
+        <button id="btnStep" class="btn" type="button" data-i18n="btnStep" data-i18n-title="btnStepTitle" title="单步推进 1/40 周期">⏭ 单步</button>
+        <button id="btnReset" class="btn" type="button" data-i18n="btnReset">↺ 重置初态</button>
+        <label id="pillContinuousTop" class="continuous-pill active" for="chkContinuousTop" data-i18n-title="continuousTopTitle" title="勾选后每个扫描周期结束时不重置，直接延续上一周期末的热与电荷积累状态；取消勾选则每周期末归零">
+          <input id="chkContinuousTop" type="checkbox" checked />
+          <span data-i18n="continuousShort">持续模式</span>
+        </label>
+        <div class="speed-control" data-i18n-title="speedTitle" title="调节实时演示的物理时间推进速率">
+          <span data-i18n="speedLabel">演示速率</span>
+          <input id="simSpeedRange" type="range" min="1" max="40" step="0.5" value="8.5" />
+          <span id="simSpeedVal" class="speed-val">8.5 ms/s</span>
+        </div>
+        <button id="btnExportCsv" class="btn" type="button" data-i18n="btnExportCsv">⬇ 导出 CSV</button>
+        <button id="btnOpenModel" class="btn" type="button" data-i18n="btnModel">📖 模型与文献</button>
+        <div class="seg-group" role="group" aria-label="Language Switcher">
+          <button id="btnLangZh" class="seg-btn active" type="button">中文</button>
+          <button id="btnLangEn" class="seg-btn" type="button">EN</button>
+        </div>
+        <button id="btnTheme" class="btn" type="button">☾ 暗室深色</button>
+      </div>
+    </header>
+
+    <!-- Main Split Workspace: Left 4x1 Shared-Time Long Figure + Right (Top Spectrum + Bottom Parameters) -->
+    <main class="workspace-grid">
+      <!-- Left Main Window: 4x1 Vertically Stacked Shared-Time Figure -->
+      <section class="panel-card left-panel">
+        <div class="panel-header">
+          <div class="panel-title">
+            <span data-i18n="leftPanelTitle">时域多通道同步演化图 (4×1 共享时间横轴)</span>
+            <div class="seg-group" role="group" aria-label="Time Chart Display Mode">
+              <button id="btnModeSweep" class="seg-btn active" type="button" data-i18n="modeSweep" data-i18n-title="modeSweepTitle" title="固定 N 周期时间轴，竖线从左向右扫掠刷新">扫描模式</button>
+              <button id="btnModeRoll" class="seg-btn" type="button" data-i18n="modeRoll" data-i18n-title="modeRollTitle" title="示波器滚动模式：竖线锚定右侧，实时波形连续向左滚动">Roll 模式</button>
+            </div>
+          </div>
+          <div id="timeWindowMeta" class="panel-meta">
+            共享时间范围: 2 周期 (56.0 ms)
+          </div>
+        </div>
+        <div class="canvas-wrap">
+          <canvas id="timeChartCanvas"></canvas>
+        </div>
+      </section>
+
+      <!-- Right Column -->
+      <div class="right-column">
+        <!-- Top-Right Small Window: Real-Time Microcavity Transmission Spectrum -->
+        <section class="panel-card">
+          <div class="panel-header">
+            <div class="panel-title">
+              <span data-i18n="rightTopTitle">实时微腔透射谱状态 (中心: 冷腔 λ₀)</span>
+            </div>
+            <div class="panel-meta">
+              <label class="inline-axis-ctrl" for="header_spectrumHalfSpan_pm" data-i18n-title="xAxisTitle" title="手动设定右上小窗 X 轴对称范围 [-Δλ, +Δλ]（不会自动改变）">
+                <span data-i18n="xAxisPrefix">X轴 ±</span>
+                <input id="header_spectrumHalfSpan_pm" class="num-input axis-num-input" type="number" step="0.5" min="0.1" max="500" value="8.0" />
+                <span>pm</span>
+              </label>
+              <button id="btnFitSpectrumX" class="btn btn-xs" type="button" data-i18n="btnFitX" data-i18n-title="btnFitXTitle" title="按当前参数最大失谐量手动一键适配右上小窗 X 轴">适配X轴</button>
+              <span id="spectrumMeta">λ₀ = 1550.0 nm</span>
+              <button id="btnClearTrace" class="btn btn-xs" type="button" data-i18n="btnClearTrace">清空轨迹</button>
+            </div>
+          </div>
+          <div class="canvas-wrap">
+            <canvas id="spectrumCanvas"></canvas>
+          </div>
+        </section>
+
+        <!-- Bottom-Right Parameter & Effect Control Panel -->
+        <section class="panel-card">
+          <div class="panel-header">
+            <div class="panel-title">
+              <span data-i18n="rightBottomTitle">物理效应开关与任意参数配置</span>
+            </div>
+            <div class="panel-meta" data-i18n="rightBottomMeta">支持滑块调节或直接输入任意数值</div>
+          </div>
+
+          <div class="controls-scroll">
+            <!-- Independent Nonlinear Effect Switches -->
+            <div class="effect-toggles">
+              <div id="cardThermal" class="effect-card active-th">
+                <div class="effect-info">
+                  <span class="effect-name" data-i18n="thName">光热效应 (Thermo-Optic)</span>
+                  <span class="effect-desc" data-i18n="thDesc">2004 OE · 吸收升温致红移 (+Δλ_th)</span>
+                </div>
+                <input id="toggleThermal" class="switch-input th-switch" type="checkbox" checked />
+              </div>
+
+              <div id="cardPr" class="effect-card active-pr">
+                <div class="effect-info">
+                  <span class="effect-name" data-i18n="prName">光折变效应 (Photorefractive)</span>
+                  <span class="effect-desc" data-i18n="prDesc">LN 空间电荷电光致蓝移 (−Δλ_PR)</span>
+                </div>
+                <input id="togglePr" class="switch-input pr-switch" type="checkbox" checked />
+              </div>
+            </div>
+
+            <!-- Preset Scenarios -->
+            <div class="preset-bar">
+              <label for="presetSelect" data-i18n="presetLabel">典型预设：</label>
+              <select id="presetSelect" class="preset-select"></select>
+            </div>
+            <div id="presetHint" class="preset-hint"></div>
+
+            <!-- Section 1: 4-Stage Laser Wavelength Scanning & Keyboard Manual Tuning -->
+            <div class="param-section">
+              <div class="section-header">
+                <span data-i18n="secScanTitle">激光波长控制（自动周期扫频 / 键盘 ← → 实时调谐）</span>
+                <span id="scanMetaBadge" class="section-badge">[-6.0, +6.0] pm · T = 28.0 ms</span>
+              </div>
+
+              <div class="seg-group seg-group-full" role="group" aria-label="Laser Control Mode">
+                <button id="btnScanAuto" class="seg-btn active" type="button" data-i18n="btnScanAuto">自动周期扫频 (FWD-Plane-BWD-Plane)</button>
+                <button id="btnScanManual" class="seg-btn" type="button" data-i18n="btnScanManual">键盘 ← / → 实时控制波长</button>
+              </div>
+
+              <!-- Keyboard Left/Right Real-Time Wavelength Control Box -->
+              <div id="manualTuneBox" class="manual-tune-box">
+                <div class="param-label-row">
+                  <span data-i18n-html="manualStepLabelHtml">按键 <span class="kbd-chip">←</span> / <span class="kbd-chip">→</span> 单次点击步长 Δλ_step</span>
+                  <span id="manualStepLwBadge" class="section-badge">0.25 pm (0.13 δλ₀)</span>
+                </div>
+                <div class="param-controls-row">
+                  <input id="range_manualStep_pm" type="range" min="0.02" max="5.00" step="0.01" value="0.25" />
+                  <input id="num_manualStep_pm" class="num-input" type="number" step="0.05" min="0.001" max="100" value="0.25" />
+                  <span style="font-size:11px;color:var(--text-secondary);">pm</span>
+                </div>
+
+                <div class="param-label-row" style="margin-top:2px;">
+                  <span data-i18n="manualSmoothLabel">键盘波长变化平滑系数 (0 = 瞬时阶跃)</span>
+                  <span id="manualSmoothBadge" class="section-badge">0.50 (τ_L = 2.0 ms)</span>
+                </div>
+                <div class="param-controls-row">
+                  <input id="range_manualSmoothCoeff" type="range" min="0.00" max="2.00" step="0.05" value="0.50" />
+                  <input id="num_manualSmoothCoeff" class="num-input" type="number" step="0.05" min="0.00" max="20.0" value="0.50" />
+                </div>
+
+                <div class="manual-step-bar">
+                  <button id="btnStepLeft" class="btn btn-xs" type="button" data-i18n="btnStepLeft" data-i18n-title="btnStepLeftTitle" title="减小激光目标波长 (快捷键 ←)">← 减步长</button>
+                  <label class="inline-axis-ctrl" for="num_manualDetuning_pm" data-i18n-title="targetDetTitle" title="键盘模式下的目标激光波长失谐量">
+                    <span data-i18n="targetDetLabel">目标 Δλ_L</span>
+                    <input id="num_manualDetuning_pm" class="num-input axis-num-input" type="number" step="0.1" min="-500" max="500" value="0.00" />
+                    <span>pm</span>
+                  </label>
+                  <button id="btnStepRight" class="btn btn-xs" type="button" data-i18n="btnStepRight" data-i18n-title="btnStepRightTitle" title="增加激光目标波长 (快捷键 →)">加步长 →</button>
+                  <button id="btnManualZero" class="btn btn-xs" type="button" data-i18n="btnManualZero" data-i18n-title="btnManualZeroTitle" title="目标波长回到冷腔中心 λ₀ (Δλ_L = 0)">归零 λ₀</button>
+                </div>
+              </div>
+
+              <label class="continuous-row" for="chkContinuousPanel">
+                <span data-i18n-html="continuousRowHtml"><strong>持续模式</strong>：扫描周期结束后，下一周期初态接着上一周期的热与电荷积累继续演化</span>
+                <input id="chkContinuousPanel" type="checkbox" checked />
+              </label>
+
+              <div class="param-grid">
+                <div class="param-item">
+                  <div class="param-label-row">
+                    <span data-i18n="lblScanRange">扫频范围 (±N 个线宽)</span>
+                    <span>×δλ₀</span>
+                  </div>
+                  <div class="param-controls-row">
+                    <input id="range_scanRangeLinewidths" type="range" min="0.2" max="12.0" step="0.1" value="3.0" />
+                    <input id="num_scanRangeLinewidths" class="num-input" type="number" step="0.1" min="0.1" max="25" value="3.00" />
+                  </div>
+                </div>
+
+                <div class="param-item">
+                  <div class="param-label-row">
+                    <span data-i18n="lblScanCenter">扫频中心偏置</span>
+                    <span>×δλ₀</span>
+                  </div>
+                  <div class="param-controls-row">
+                    <input id="range_scanCenterLinewidths" type="range" min="-6.0" max="6.0" step="0.1" value="0.0" />
+                    <input id="num_scanCenterLinewidths" class="num-input" type="number" step="0.1" min="-20" max="20" value="0.00" />
+                  </div>
+                </div>
+
+                <div class="param-item">
+                  <div class="param-label-row">
+                    <span data-i18n="lblTFwd">正扫时长 FWD (线性增加)</span>
+                    <span>ms</span>
+                  </div>
+                  <div class="param-controls-row">
+                    <input id="range_tFwd_ms" type="range" min="0.5" max="60.0" step="0.5" value="10.0" />
+                    <input id="num_tFwd_ms" class="num-input" type="number" step="0.5" min="0.05" max="5000" value="10.0" />
+                  </div>
+                </div>
+
+                <div class="param-item">
+                  <div class="param-label-row">
+                    <span data-i18n="lblTPlaneHigh">正扫后平直 Plane (高波长保持)</span>
+                    <span>ms</span>
+                  </div>
+                  <div class="param-controls-row">
+                    <input id="range_tPlaneHigh_ms" type="range" min="0.0" max="60.0" step="0.5" value="4.0" />
+                    <input id="num_tPlaneHigh_ms" class="num-input" type="number" step="0.5" min="0" max="5000" value="4.0" />
+                  </div>
+                </div>
+
+                <div class="param-item">
+                  <div class="param-label-row">
+                    <span data-i18n="lblTBwd">反扫时长 BWD (线性减少)</span>
+                    <span>ms</span>
+                  </div>
+                  <div class="param-controls-row">
+                    <input id="range_tBwd_ms" type="range" min="0.5" max="60.0" step="0.5" value="10.0" />
+                    <input id="num_tBwd_ms" class="num-input" type="number" step="0.5" min="0.05" max="5000" value="10.0" />
+                  </div>
+                </div>
+
+                <div class="param-item">
+                  <div class="param-label-row">
+                    <span data-i18n="lblTPlaneLow">反扫后平直 Plane (低波长保持)</span>
+                    <span>ms</span>
+                  </div>
+                  <div class="param-controls-row">
+                    <input id="range_tPlaneLow_ms" type="range" min="0.0" max="60.0" step="0.5" value="4.0" />
+                    <input id="num_tPlaneLow_ms" class="num-input" type="number" step="0.5" min="0" max="5000" value="4.0" />
+                  </div>
+                </div>
+
+                <div class="param-item">
+                  <div class="param-label-row">
+                    <span data-i18n="lblDisplayPeriods">共享时间横轴显示周期数</span>
+                    <span data-i18n="unitPeriods">周期</span>
+                  </div>
+                  <div class="param-controls-row">
+                    <input id="range_displayPeriods" type="range" min="1" max="6" step="1" value="2" />
+                    <input id="num_displayPeriods" class="num-input" type="number" step="1" min="1" max="10" value="2" />
+                  </div>
+                </div>
+
+                <div class="param-item">
+                  <div class="param-label-row">
+                    <span data-i18n="lblSpectrumHalfSpan">右上小窗 X 轴范围 (±Δλ)</span>
+                    <span>pm</span>
+                  </div>
+                  <div class="param-controls-row">
+                    <input id="range_spectrumHalfSpan_pm" type="range" min="0.5" max="40.0" step="0.5" value="8.0" />
+                    <input id="num_spectrumHalfSpan_pm" class="num-input" type="number" step="0.5" min="0.1" max="500" value="8.0" />
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <!-- Section 2: Microcavity & Pump Parameters -->
+            <div class="param-section">
+              <div class="section-header">
+                <span data-i18n="secCavityTitle">LN 微腔本征与耦合参数</span>
+                <span id="cavityMetaBadge" class="section-badge">Q_L = 0.78×10⁶ | Δν₀ = 249.6 MHz</span>
+              </div>
+              <div class="param-grid">
+                <div class="param-item">
+                  <div class="param-label-row">
+                    <span data-i18n="lblPower">输入激光功率 P_in</span>
+                    <span>mW</span>
+                  </div>
+                  <div class="param-controls-row">
+                    <input id="range_power_mW" type="range" min="0.05" max="10.0" step="0.05" value="1.2" />
+                    <input id="num_power_mW" class="num-input" type="number" step="0.05" min="0" max="50" value="1.20" />
+                  </div>
+                </div>
+
+                <div class="param-item">
+                  <div class="param-label-row">
+                    <span data-i18n="lblLinewidth">冷腔线宽 FWHM δλ₀</span>
+                    <span>pm</span>
+                  </div>
+                  <div class="param-controls-row">
+                    <input id="range_linewidth_pm" type="range" min="0.2" max="15.0" step="0.1" value="2.0" />
+                    <input id="num_linewidth_pm" class="num-input" type="number" step="0.1" min="0.05" max="100" value="2.00" />
+                  </div>
+                </div>
+
+                <div class="param-item">
+                  <div class="param-label-row">
+                    <span data-i18n="lblCoupling">耦合消光深度 η_c</span>
+                    <span>0–1</span>
+                  </div>
+                  <div class="param-controls-row">
+                    <input id="range_couplingDepth" type="range" min="0.05" max="1.00" step="0.01" value="0.92" />
+                    <input id="num_couplingDepth" class="num-input" type="number" step="0.01" min="0.01" max="1.0" value="0.92" />
+                  </div>
+                </div>
+
+                <div class="param-item">
+                  <div class="param-label-row">
+                    <span data-i18n="lblLambda0">冷腔中心波长 λ₀</span>
+                    <span>nm</span>
+                  </div>
+                  <div class="param-controls-row">
+                    <input id="range_lambda0_nm" type="range" min="775" max="1650" step="1" value="1550" />
+                    <input id="num_lambda0_nm" class="num-input" type="number" step="0.5" min="400" max="3000" value="1550.0" />
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <!-- Section 3: Thermo-Optic & Photorefractive Dynamical Coefficients -->
+            <div class="param-section">
+              <div class="section-header">
+                <span data-i18n="secDynTitle">光热与光折变动力学参数</span>
+                <span class="section-badge">dΔλ/dt = (−Δλ + α·P_coupled) / τ</span>
+              </div>
+              <div class="param-grid">
+                <div class="param-item">
+                  <div class="param-label-row">
+                    <span data-i18n="lblAlphaTh">光热漂移系数 α_th (&gt;0 红移)</span>
+                    <span>pm/mW</span>
+                  </div>
+                  <div class="param-controls-row">
+                    <input id="range_alphaTh_pmPerMw" type="range" min="-6.0" max="10.0" step="0.1" value="2.4" />
+                    <input id="num_alphaTh_pmPerMw" class="num-input" type="number" step="0.1" min="-30" max="30" value="2.40" />
+                  </div>
+                </div>
+
+                <div class="param-item">
+                  <div class="param-label-row">
+                    <span data-i18n="lblTauTh">热弛豫时间 τ_th</span>
+                    <span>ms</span>
+                  </div>
+                  <div class="param-controls-row">
+                    <input id="range_tauTh_ms" type="range" min="0.05" max="10.0" step="0.05" value="0.35" />
+                    <input id="num_tauTh_ms" class="num-input" type="number" step="0.05" min="0.01" max="5000" value="0.35" />
+                  </div>
+                </div>
+
+                <div class="param-item">
+                  <div class="param-label-row">
+                    <span data-i18n="lblAlphaPr">光折变系数 α_PR (&lt;0 蓝移)</span>
+                    <span>pm/mW</span>
+                  </div>
+                  <div class="param-controls-row">
+                    <input id="range_alphaPr_pmPerMw" type="range" min="-10.0" max="6.0" step="0.1" value="-2.8" />
+                    <input id="num_alphaPr_pmPerMw" class="num-input" type="number" step="0.1" min="-30" max="30" value="-2.80" />
+                  </div>
+                </div>
+
+                <div class="param-item">
+                  <div class="param-label-row">
+                    <span data-i18n="lblTauPr">电荷弛豫时间 τ_PR</span>
+                    <span>ms</span>
+                  </div>
+                  <div class="param-controls-row">
+                    <input id="range_tauPr_ms" type="range" min="0.2" max="50.0" step="0.2" value="16.0" />
+                    <input id="num_tauPr_ms" class="num-input" type="number" step="0.2" min="0.02" max="20000" value="16.00" />
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </section>
+      </div>
+    </main>
+  </div>
+
+  <!-- Physics Model & Literature Reference Modal -->
+  <div id="modelModal" class="modal-backdrop" role="dialog" aria-modal="true">
+    <div class="modal-dialog">
+      <div class="panel-header">
+        <div class="panel-title" data-i18n="modalTitle">LN WGM 微腔耦合动力学模型与核心参考文献</div>
+        <button id="btnCloseModel" class="btn btn-xs" type="button" data-i18n="btnCloseModal">✕ 关闭</button>
+      </div>
+      <div class="modal-body">
+        <div>
+          <strong data-i18n="modalSec1Title">1. 准静态光场假设与耦合微分方程组</strong>
+          <p data-i18n="modalSec1Body">高 Q 铌酸锂微腔光子寿命 τ_ph = Q/ω₀ (~ns) 远小于热弛豫时间 τ_th (~0.1–1 ms)、光折变空间电荷弛豫时间 τ_PR (~5–50 ms) 及激光扫频时间尺度，因此腔内耦合光功率瞬时跟随洛伦兹谐振包络：</p>
+        </div>
+        <div class="eq-box" data-i18n="modalEqBox">有效谐振波长总漂移： Δλ_res(t) = s_th · Δλ_th(t) + s_PR · Δλ_PR(t)    (s_th, s_PR ∈ {0, 1})
+洛伦兹谐振因子：     L(t) = (δλ₀ / 2)² / [ (Δλ_L(t) − Δλ_res(t))² + (δλ₀ / 2)² ]
+实时归一化透过率：   T(t) = 1 − η_c · L(t),    入腔耗散耦合功率 P_coupled(t) = η_c · P_in · L(t)
+
+光热动力学 (2004 OE)：      d(Δλ_th)/dt = [ −Δλ_th(t) + α_th · P_coupled(t) ] / τ_th    (LN: α_th > 0, 红移)
+光折变电荷动力学 (2017 OE)： d(Δλ_PR)/dt = [ −Δλ_PR(t) + α_PR · P_coupled(t) ] / τ_PR    (LN: α_PR < 0, 蓝移)</div>
+        <div>
+          <strong data-i18n="modalSec2Title">2. 简化假设与适用边界</strong>
+          <p data-i18n="modalSec2Body">模型采用空间平均集总温度与单一主导空间电荷弛豫时间近似（Sun et al. 2017 OE）。在极高腔内光强下，LN 光电导率可随光强进一步增大（使有效 τ_PR 随入腔功率缩短，参见 Savchenkov 2006 PRB 与 Jiang 2017 OL），可通过调小 τ_PR 模拟高光强快光折变情形。</p>
+        </div>
+        <div>
+          <strong data-i18n="modalSec3Title">3. 核心参考文献（含已核验 DOI）</strong>
+          <div id="refListContainer" class="ref-list"></div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script src="js/i18n.js"></script>
+  <script src="js/physics.js"></script>
+  <script src="js/charts.js"></script>
+  <script src="js/app.js"></script>
+</body>
+</html>

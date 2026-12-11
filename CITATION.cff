@@ -1,0 +1,16 @@
+cff-version: 1.2.0
+message: "If you use Open-LN-Cavity in your research or teaching, please cite it as below."
+title: "Open-LN-Cavity: Interactive Simulator for LiNbO3 WGM Microcavity Mode-Scanning Nonlinear Dynamics"
+version: 1.0.0
+date-released: "2026-12-11"
+license: MIT
+repository-code: "https://github.com/chengyuchen1037/Open-LN-Cavity"
+authors:
+  - alias: "chengyuchen1037"
+keywords:
+  - lithium niobate
+  - whispering gallery mode
+  - optical microcavity
+  - thermo-optic effect
+  - photorefractive effect
+  - nonlinear dynamics
