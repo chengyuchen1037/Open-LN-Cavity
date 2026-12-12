@@ -147,7 +147,11 @@
       legCold: '冷腔洛伦兹',
       legHot: '实时谐振谱(热+光折变)',
       legFwd: '正扫 FWD',
-      legBwd: '反扫 BWD'
+      legBwd: '反扫 BWD',
+      wheelReset: '↺0',
+      wheelXLabel: 'X滚轮',
+      wheelHintRight: '滚轮/拖拽平移 X 轴（范围不变，双击归零）',
+      wheelHintLeft: '滚轮/拖拽右侧拨轮平移各子图 Y 轴（范围不变）'
     },
 
     en: {
@@ -285,7 +289,11 @@
       legCold: 'Cold Lorentzian',
       legHot: 'Shifted (TH+PR)',
       legFwd: 'FWD Trace',
-      legBwd: 'BWD Trace'
+      legBwd: 'BWD Trace',
+      wheelReset: '↺0',
+      wheelXLabel: 'X-Pan',
+      wheelHintRight: 'Scroll/drag wheel to pan X-axis (constant span, dbl-click reset)',
+      wheelHintLeft: 'Scroll/drag right thumbwheels to pan each Y-axis (constant span)'
     }
   };
 

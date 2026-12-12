@@ -423,6 +423,36 @@ test('Open-source privacy & brand rename audit passes across all repository file
   assert.deepEqual(res.findings, [], `Privacy audit failed:\n${res.findings.join('\n')}`);
 });
 
+test('v1.1.0 UI version badge and constant-span X/Y pan thumbwheels are synchronized across modules', () => {
+  const fs = require('node:fs');
+  const path = require('node:path');
+  const rootDir = path.resolve(__dirname, '..');
+  const pkg = JSON.parse(fs.readFileSync(path.join(rootDir, 'package.json'), 'utf8'));
+  const html = fs.readFileSync(path.join(rootDir, 'index.html'), 'utf8');
+  const chartsSrc = fs.readFileSync(path.join(rootDir, 'js', 'charts.js'), 'utf8');
+
+  assert.equal(Physics.VERSION, '1.1.0');
+  assert.equal(pkg.version, Physics.VERSION);
+  assert.ok(html.includes(`>v${Physics.VERSION}<`), 'UI topbar must display current version badge v1.1.0');
+
+  // Verify spectrumCenter_pm pans center while preserving spectrumHalfSpan_pm invariant
+  const pPanned = Physics.sanitizeParams({
+    ...Physics.DEFAULT_PARAMS,
+    spectrumHalfSpan_pm: 8.0,
+    spectrumCenter_pm: 5.5
+  });
+  assert.equal(pPanned.spectrumHalfSpan_pm, 8.0);
+  assert.equal(pPanned.spectrumCenter_pm, 5.5);
+  const xMin = pPanned.spectrumCenter_pm - pPanned.spectrumHalfSpan_pm;
+  const xMax = pPanned.spectrumCenter_pm + pPanned.spectrumHalfSpan_pm;
+  assert.ok(Math.abs(xMax - xMin - 16.0) < 1e-12, 'X-axis span must stay invariant during horizontal wheel pan');
+
+  assert.ok(chartsSrc.includes('_drawHorizontalThumbwheel'), 'Spectrum chart must render horizontal X-axis pan wheel');
+  assert.ok(chartsSrc.includes('_drawVerticalThumbwheel'), '4x1 chart must render vertical Y-axis pan wheels');
+  assert.ok(chartsSrc.includes('this.yPanOffsets'), '4x1 chart must maintain per-subplot constant-span Y pan offsets');
+});
+
+
 
 
 

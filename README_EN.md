@@ -19,9 +19,9 @@
   2. **Thermal Resonance Shift** $\Delta\lambda_{\text{th}}(t)$ (thermo-optic red-shift, with live estimated $\Delta T$ readout);
   3. **Space-Charge Resonance Shift** $\Delta\lambda_{\text{PR}}(t)$ (photorefractive Pockels blue-shift);
   4. **Real-Time Normalized Transmission** $T(t)$.
-  - Shares a single real-time horizontal axis (default **2 full scan cycles**) with a continuous **current-time vertical cursor**, freely switchable between **`Sweep Mode`** and **`Roll Mode`** (oscilloscope strip-chart scrolling).
+  - Shares a single real-time horizontal axis (default **2 full scan cycles**) with a continuous **current-time vertical cursor**, freely switchable between **`Sweep Mode`** and **`Roll Mode`**, plus per-subplot **constant-span Y-axis pan thumbwheels** (mouse wheel, drag, or double-click reset).
 - **Top-Right Real-Time Microcavity Transmission Spectrum Window**:
-  - Strictly centered at the **cold-cavity resonance** $\lambda_0$ ($\Delta\lambda = 0$) with a purely manual X-axis span (never jitters automatically during scanning, with an optional 1-click manual `Fit X` helper);
+  - Defaults to center at the **cold-cavity resonance** $\lambda_0$ ($\Delta\lambda = 0$) with a purely manual X-axis span and a **constant-span horizontal X-axis pan thumbwheel** (scroll mouse wheel or drag the knurled thumbwheel to shift the X window left/right without changing its span; double-click to re-center);
   - Simultaneously renders the **dashed cold Lorentzian lineshape** (with FWHM caliper $\delta\lambda_0$), **solid shifted real-time Lorentzian** (superposition of thermal + photorefractive shifts), **vertical current laser wavelength line**, and **live $(X=\Delta\lambda_L,\, Y=T)$ transmission trajectory**.
 - **Smooth Keyboard `←` / `→` Wavelength Tuning & Continuous Mode**:
   - Real-time wavelength control via `←` and `→` arrow keys with configurable **step size** $\Delta\lambda_{\text{step}}$ and **smoothing coefficient** (first-order exponential response $\tau_L$), paired with an oscilloscope phosphor **fade-to-zero trajectory** in the spectrum window;

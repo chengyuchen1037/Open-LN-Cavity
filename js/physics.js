@@ -25,6 +25,7 @@
 })(typeof globalThis !== 'undefined' ? globalThis : this, function () {
   'use strict';
 
+  const VERSION = '1.1.0';
   const SPEED_OF_LIGHT_NM_PER_S = 2.99792458e17;
   // Effective LN thermo-optic wavelength sensitivity near 1550 nm: ~34.1 pm/K
   const LN_THERMAL_SHIFT_PM_PER_K = 34.1;
@@ -68,6 +69,7 @@
     manualStep_pm: 0.25,           // Single keypress / click wavelength step size [pm]
     manualSmoothCoeff: 0.50,       // Wavelength smoothing coefficient (>= 0; tau_L = 4.0 * coeff [ms])
     spectrumHalfSpan_pm: 8.0,      // Manual fixed X-axis half-range (+/- pm) for top-right spectrum window
+    spectrumCenter_pm: 0.0,        // Manual X-axis center pan offset [pm] (span stays 2 * spectrumHalfSpan_pm)
 
     // Thermo-optic effect (Carmon et al., 2004 OE): d(n)/dT > 0 in LN -> red-shift (> 0)
     thermalEnabled: true,
@@ -237,6 +239,7 @@
     p.manualStep_pm = clampNumber(p.manualStep_pm, 0.001, 100.0, DEFAULT_PARAMS.manualStep_pm);
     p.manualSmoothCoeff = clampNumber(p.manualSmoothCoeff, 0.0, 20.0, DEFAULT_PARAMS.manualSmoothCoeff);
     p.spectrumHalfSpan_pm = clampNumber(p.spectrumHalfSpan_pm, 0.1, 500, DEFAULT_PARAMS.spectrumHalfSpan_pm);
+    p.spectrumCenter_pm = clampNumber(p.spectrumCenter_pm, -2000, 2000, DEFAULT_PARAMS.spectrumCenter_pm);
     p.thermalEnabled = Boolean(p.thermalEnabled);
     p.alphaTh_pmPerMw = clampNumber(p.alphaTh_pmPerMw, -30.0, 30.0, DEFAULT_PARAMS.alphaTh_pmPerMw);
     p.tauTh_ms = clampNumber(p.tauTh_ms, 0.01, 5000, DEFAULT_PARAMS.tauTh_ms);
@@ -711,6 +714,7 @@
   }
 
   return {
+    VERSION,
     LN_THERMAL_SHIFT_PM_PER_K,
     LASER_SMOOTH_BASE_TAU_MS,
     DEFAULT_PARAMS,

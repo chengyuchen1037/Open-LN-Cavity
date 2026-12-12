@@ -55,6 +55,19 @@
       const timeCanvas = document.getElementById('timeChartCanvas');
       const specCanvas = document.getElementById('spectrumCanvas');
       this.charts = new ChartsClass(timeCanvas, specCanvas);
+      this.charts.onRequestRender = () => {
+        this.charts.renderAll(this.simBuffer, this.params, Physics);
+      };
+      this.charts.onSpectrumCenterChange = (nextCenterPm) => {
+        this.params.spectrumCenter_pm = nextCenterPm;
+        this.params = Physics.sanitizeParams(this.params);
+        this.charts.renderAll(this.simBuffer, this.params, Physics);
+      };
+
+      const verBadge = document.getElementById('appVersionBadge');
+      if (verBadge && Physics.VERSION) {
+        verBadge.textContent = `v${Physics.VERSION}`;
+      }
 
       this._seedInitialPoint();
       this._initControls();
@@ -126,6 +139,8 @@
     }
 
     resetSimulation() {
+      this.params.spectrumCenter_pm = 0.0;
+      this.charts.resetYPanOffsets();
       this._seedInitialPoint();
       this.charts.renderAll(this.simBuffer, this.params, Physics);
     }
@@ -313,6 +328,7 @@
         this.params = Physics.sanitizeParams(this.params);
         this.simBuffer.paramEpoch = (this.simBuffer.paramEpoch || 0) + 1;
         this.simBuffer.prevSweep = [];
+        this.charts.resetYPanOffsets();
         this._applyInstantWavelengthUpdate();
         syncManualUI();
         this._updateDerivedBadges();
@@ -462,6 +478,7 @@
         }
         this.simBuffer.paramEpoch = (this.simBuffer.paramEpoch || 0) + 1;
         this.simBuffer.prevSweep = [];
+        this.charts.resetYPanOffsets();
         this.simBuffer.currentState = Physics.buildSampleSnapshot(
           this.simBuffer.currentState.t_ms,
           this.simBuffer.currentState.dLambdaTh_pm,
@@ -547,6 +564,7 @@
         );
         const fitted = Math.max(0.5, Math.ceil(maxNeeded * 1.22 * 2) / 2);
         this.params.spectrumHalfSpan_pm = fitted;
+        this.params.spectrumCenter_pm = 0.0;
         this.params = Physics.sanitizeParams(this.params);
         this._syncAllInputsFromParams();
         this.charts.renderAll(this.simBuffer, this.params, Physics);
@@ -575,9 +593,10 @@
             this._clearSweepOnTimingChange();
           } else {
             if (spec.key !== 'spectrumHalfSpan_pm') {
-              // Reset Y-axis scale epoch & stale ghost sweep when detailed parameters change
+              // Reset Y-axis scale epoch, pan offsets & stale ghost sweep when detailed parameters change
               this.simBuffer.paramEpoch = (this.simBuffer.paramEpoch || 0) + 1;
               this.simBuffer.prevSweep = [];
+              this.charts.resetYPanOffsets();
             }
             this.simBuffer.currentState = Physics.buildSampleSnapshot(
               this.simBuffer.currentState.t_ms,

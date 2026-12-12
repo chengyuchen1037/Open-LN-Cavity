@@ -168,7 +168,17 @@
       this.lang = 'zh';
       this.hoverTimeWindowMs = null;
 
-      this._bindHover();
+      // Per-subplot Y-axis pan offsets (constant span) for the 4x1 figure
+      this.yPanOffsets = [0.0, 0.0, 0.0, 0.0];
+      this._yWheelBoxes = [];
+      this._xWheelBox = null;
+      this._activeDrag = null;
+
+      // Callbacks wired by OpenLNCavityApp
+      this.onSpectrumCenterChange = null;
+      this.onRequestRender = null;
+
+      this._bindInteractions();
     }
 
     setTheme(themeName) {
@@ -184,24 +194,245 @@
     }
 
     resetAxisSmoothing() {
-      // Axis ranges are now deterministically computed without lag from estimateDetuningBounds
+      // Axis base spans are deterministically computed from estimateDetuningBounds
     }
 
-    _bindHover() {
-      if (!this.timeCanvas) return;
-      this.timeCanvas.addEventListener('mousemove', (e) => {
-        if (!this._lastTimeLayout) return;
-        const rect = this.timeCanvas.getBoundingClientRect();
-        const x = e.clientX - rect.left;
-        const { left, plotW, window_ms } = this._lastTimeLayout;
-        if (x >= left && x <= left + plotW) {
-          this.hoverTimeWindowMs = ((x - left) / plotW) * window_ms;
-        } else {
+    resetYPanOffsets() {
+      this.yPanOffsets = [0.0, 0.0, 0.0, 0.0];
+    }
+
+    _hitBox(box, x, y) {
+      return Boolean(box && x >= box.x && x <= box.x + box.w && y >= box.y && y <= box.y + box.h);
+    }
+
+    _triggerRender() {
+      if (typeof this.onRequestRender === 'function') {
+        this.onRequestRender();
+      }
+    }
+
+    _bindInteractions() {
+      // 1) Left 4x1 Canvas: Hover crosshair + Per-subplot Y-axis constant-span pan wheel & drag
+      if (this.timeCanvas) {
+        this.timeCanvas.addEventListener('mousemove', (e) => {
+          const rect = this.timeCanvas.getBoundingClientRect();
+          const x = e.clientX - rect.left;
+          const y = e.clientY - rect.top;
+
+          if (this._activeDrag && this._activeDrag.kind === 'y') {
+            const d = this._activeDrag;
+            const dy = y - d.startY;
+            // Dragging wheel upward (dy < 0) shifts axis window upward (+offset), span unchanged
+            this.yPanOffsets[d.rowIdx] =
+              d.startOffset - (dy / Math.max(24, d.wheelH)) * (0.9 * d.baseSpan);
+            this._triggerRender();
+            return;
+          }
+
+          let overWheel = false;
+          let overReset = false;
+          for (let i = 0; i < this._yWheelBoxes.length; i++) {
+            const b = this._yWheelBoxes[i];
+            if (!b) continue;
+            if (this._hitBox(b.reset, x, y)) overReset = true;
+            else if (this._hitBox(b.wheel, x, y)) overWheel = true;
+          }
+          this.timeCanvas.style.cursor = overReset
+            ? 'pointer'
+            : overWheel
+            ? 'ns-resize'
+            : 'default';
+
+          if (this._lastTimeLayout) {
+            const { left, plotW, window_ms } = this._lastTimeLayout;
+            if (x >= left && x <= left + plotW) {
+              this.hoverTimeWindowMs = ((x - left) / plotW) * window_ms;
+            } else {
+              this.hoverTimeWindowMs = null;
+            }
+          }
+        });
+
+        this.timeCanvas.addEventListener('mouseleave', () => {
           this.hoverTimeWindowMs = null;
+          if (!this._activeDrag) {
+            this.timeCanvas.style.cursor = 'default';
+          }
+        });
+
+        this.timeCanvas.addEventListener(
+          'wheel',
+          (e) => {
+            if (!this._yWheelBoxes.length) return;
+            const rect = this.timeCanvas.getBoundingClientRect();
+            const y = e.clientY - rect.top;
+            for (let i = 0; i < this._yWheelBoxes.length; i++) {
+              const b = this._yWheelBoxes[i];
+              if (b && y >= b.yTop - 3 && y <= b.yBottom + 3) {
+                e.preventDefault();
+                const stepFrac = e.shiftKey ? 0.02 : 0.07;
+                const dir = e.deltaY < 0 ? 1 : -1;
+                this.yPanOffsets[i] += dir * stepFrac * b.baseSpan;
+                this._triggerRender();
+                return;
+              }
+            }
+          },
+          { passive: false }
+        );
+
+        this.timeCanvas.addEventListener('mousedown', (e) => {
+          if (e.button !== 0) return;
+          const rect = this.timeCanvas.getBoundingClientRect();
+          const x = e.clientX - rect.left;
+          const y = e.clientY - rect.top;
+          for (let i = 0; i < this._yWheelBoxes.length; i++) {
+            const b = this._yWheelBoxes[i];
+            if (!b) continue;
+            if (this._hitBox(b.reset, x, y)) {
+              this.yPanOffsets[i] = 0.0;
+              this._triggerRender();
+              return;
+            }
+            if (this._hitBox(b.wheel, x, y)) {
+              e.preventDefault();
+              this._activeDrag = {
+                kind: 'y',
+                rowIdx: i,
+                startY: y,
+                startOffset: this.yPanOffsets[i],
+                wheelH: b.wheel.h,
+                baseSpan: b.baseSpan
+              };
+              return;
+            }
+          }
+        });
+
+        this.timeCanvas.addEventListener('dblclick', (e) => {
+          const rect = this.timeCanvas.getBoundingClientRect();
+          const x = e.clientX - rect.left;
+          const y = e.clientY - rect.top;
+          for (let i = 0; i < this._yWheelBoxes.length; i++) {
+            const b = this._yWheelBoxes[i];
+            if (b && this._hitBox(b.wheel, x, y)) {
+              this.yPanOffsets[i] = 0.0;
+              this._triggerRender();
+              return;
+            }
+          }
+        });
+      }
+
+      // 2) Right Spectrum Canvas: Horizontal X-axis constant-span pan wheel & drag
+      if (this.spectrumCanvas) {
+        this.spectrumCanvas.addEventListener(
+          'wheel',
+          (e) => {
+            if (!this._xWheelBox || typeof this.onSpectrumCenterChange !== 'function') return;
+            e.preventDefault();
+            const rawDelta = Math.abs(e.deltaX) > Math.abs(e.deltaY) ? e.deltaX : e.deltaY;
+            if (rawDelta === 0) return;
+            const dir = rawDelta > 0 ? 1 : -1;
+            const stepFrac = e.shiftKey ? 0.02 : 0.07;
+            const nextCenter = this._xWheelBox.xCenter + dir * stepFrac * this._xWheelBox.fullSpan;
+            this.onSpectrumCenterChange(nextCenter);
+          },
+          { passive: false }
+        );
+
+        this.spectrumCanvas.addEventListener('mousemove', (e) => {
+          const rect = this.spectrumCanvas.getBoundingClientRect();
+          const x = e.clientX - rect.left;
+          const y = e.clientY - rect.top;
+
+          if (this._activeDrag && this._activeDrag.kind === 'x') {
+            const d = this._activeDrag;
+            const dx = x - d.startX;
+            if (typeof this.onSpectrumCenterChange === 'function') {
+              const nextCenter =
+                d.startCenter + (dx / Math.max(40, d.wheelW)) * (0.9 * d.fullSpan);
+              this.onSpectrumCenterChange(nextCenter);
+            }
+            return;
+          }
+
+          const xb = this._xWheelBox;
+          if (!xb) return;
+          if (this._hitBox(xb.reset, x, y)) {
+            this.spectrumCanvas.style.cursor = 'pointer';
+          } else if (this._hitBox(xb.wheel, x, y)) {
+            this.spectrumCanvas.style.cursor = 'ew-resize';
+          } else {
+            this.spectrumCanvas.style.cursor = 'default';
+          }
+        });
+
+        this.spectrumCanvas.addEventListener('mouseleave', () => {
+          if (!this._activeDrag) {
+            this.spectrumCanvas.style.cursor = 'default';
+          }
+        });
+
+        this.spectrumCanvas.addEventListener('mousedown', (e) => {
+          if (e.button !== 0 || !this._xWheelBox) return;
+          const rect = this.spectrumCanvas.getBoundingClientRect();
+          const x = e.clientX - rect.left;
+          const y = e.clientY - rect.top;
+          const xb = this._xWheelBox;
+
+          if (this._hitBox(xb.reset, x, y)) {
+            if (typeof this.onSpectrumCenterChange === 'function') {
+              this.onSpectrumCenterChange(0.0);
+            }
+            return;
+          }
+          if (this._hitBox(xb.wheel, x, y)) {
+            e.preventDefault();
+            this._activeDrag = {
+              kind: 'x',
+              startX: x,
+              startCenter: xb.xCenter,
+              wheelW: xb.wheel.w,
+              fullSpan: xb.fullSpan
+            };
+          }
+        });
+
+        this.spectrumCanvas.addEventListener('dblclick', (e) => {
+          if (!this._xWheelBox || typeof this.onSpectrumCenterChange !== 'function') return;
+          const rect = this.spectrumCanvas.getBoundingClientRect();
+          const x = e.clientX - rect.left;
+          const y = e.clientY - rect.top;
+          if (this._hitBox(this._xWheelBox.wheel, x, y)) {
+            this.onSpectrumCenterChange(0.0);
+          }
+        });
+      }
+
+      window.addEventListener('mousemove', (e) => {
+        if (!this._activeDrag) return;
+        if (this._activeDrag.kind === 'y' && this.timeCanvas) {
+          const rect = this.timeCanvas.getBoundingClientRect();
+          const y = e.clientY - rect.top;
+          const d = this._activeDrag;
+          this.yPanOffsets[d.rowIdx] =
+            d.startOffset - ((y - d.startY) / Math.max(24, d.wheelH)) * (0.9 * d.baseSpan);
+          this._triggerRender();
+        } else if (this._activeDrag.kind === 'x' && this.spectrumCanvas) {
+          const rect = this.spectrumCanvas.getBoundingClientRect();
+          const x = e.clientX - rect.left;
+          const d = this._activeDrag;
+          if (typeof this.onSpectrumCenterChange === 'function') {
+            this.onSpectrumCenterChange(
+              d.startCenter + ((x - d.startX) / Math.max(40, d.wheelW)) * (0.9 * d.fullSpan)
+            );
+          }
         }
       });
-      this.timeCanvas.addEventListener('mouseleave', () => {
-        this.hoverTimeWindowMs = null;
+
+      window.addEventListener('mouseup', () => {
+        this._activeDrag = null;
       });
     }
 
@@ -227,7 +458,7 @@
       ctx.fillRect(0, 0, width, height);
 
       const left = 68;
-      const right = 54;
+      const right = 74;
       const top = 32;
       const bottom = 42;
       const gap = 14;
@@ -277,13 +508,23 @@
         if (s.dLambdaPr_pm > prHi) prHi = s.dLambdaPr_pm;
       }
 
-      const [y1Min, y1Max] = niceRange(y1Lo, y1Hi, 1.2 * params.linewidth_pm, true);
-      const [y2Min, y2Max] = niceRange(thLo, thHi, 0.8 * params.linewidth_pm, true);
-      const [y3Min, y3Max] = niceRange(prLo, prHi, 0.8 * params.linewidth_pm, true);
+      const [b1Min, b1Max] = niceRange(y1Lo, y1Hi, 1.2 * params.linewidth_pm, true);
+      const [b2Min, b2Max] = niceRange(thLo, thHi, 0.8 * params.linewidth_pm, true);
+      const [b3Min, b3Max] = niceRange(prLo, prHi, 0.8 * params.linewidth_pm, true);
+      const b4Min = -0.04;
+      const b4Max = 1.06;
 
-      // 4) Transmission range
-      const y4Min = -0.04;
-      const y4Max = 1.06;
+      // Apply per-subplot constant-span Y-axis pan offsets (yMax - yMin stays invariant!)
+      const y1Min = b1Min + this.yPanOffsets[0];
+      const y1Max = b1Max + this.yPanOffsets[0];
+      const y2Min = b2Min + this.yPanOffsets[1];
+      const y2Max = b2Max + this.yPanOffsets[1];
+      const y3Min = b3Min + this.yPanOffsets[2];
+      const y3Max = b3Max + this.yPanOffsets[2];
+      const y4Min = b4Min + this.yPanOffsets[3];
+      const y4Max = b4Max + this.yPanOffsets[3];
+      const baseSpans = [b1Max - b1Min, b2Max - b2Min, b3Max - b3Min, b4Max - b4Min];
+      this._yWheelBoxes = [];
 
       const rows = [
         {
@@ -739,6 +980,54 @@
         ctx.textBaseline = 'middle';
         ctx.fillText(idx === 3 ? tr.yAxisTrans : tr.yAxisShift(row.unit), 0, 0);
         ctx.restore();
+
+        // Right-side vertical knurled Y-axis pan thumbwheel (constant span)
+        const baseSpan = baseSpans[idx];
+        const yOff = this.yPanOffsets[idx];
+        const hasYOff = Math.abs(yOff) > 1e-6 * baseSpan;
+        const wheelW = 13;
+        const wheelH = Math.max(32, Math.min(64, rowH - (hasYOff ? 30 : 16)));
+        const wheelX = left + plotW + 51;
+        const wheelY = yTop + (hasYOff ? 18 : 8) + 0.5 * (rowH - (hasYOff ? 24 : 16) - wheelH);
+
+        this._drawVerticalThumbwheel(
+          ctx,
+          wheelX,
+          wheelY,
+          wheelW,
+          wheelH,
+          yOff / Math.max(1e-9, baseSpan),
+          hasYOff,
+          theme
+        );
+
+        let resetBox = null;
+        if (hasYOff) {
+          const rx = wheelX - 5;
+          const ry = yTop + 4;
+          const rw = wheelW + 10;
+          const rh = 14;
+          ctx.fillStyle = theme.disabledPillBg;
+          ctx.strokeStyle = theme.cursorLine;
+          ctx.lineWidth = 1;
+          this._roundRect(ctx, rx, ry, rw, rh, 4);
+          ctx.fill();
+          ctx.stroke();
+          ctx.font = `600 9.5px ${FONT_MONO}`;
+          ctx.fillStyle = theme.cursorLine;
+          ctx.textAlign = 'center';
+          ctx.textBaseline = 'middle';
+          ctx.fillText(tr.wheelReset, rx + rw / 2, ry + rh / 2 + 0.5);
+          resetBox = { x: rx, y: ry, w: rw, h: rh };
+        }
+
+        this._yWheelBoxes[idx] = {
+          yTop,
+          yBottom,
+          baseSpan,
+          wheel: { x: wheelX - 3, y: wheelY - 2, w: wheelW + 6, h: wheelH + 4 },
+          reset: resetBox
+        };
       });
 
       // Continuous current-time vertical line spanning all 4 stacked plots!
@@ -905,15 +1194,16 @@
       const left = 48;
       const right = 18;
       const top = 36;
-      const bottom = 42;
+      const bottom = 58;
       const plotW = Math.max(120, width - left - right);
       const plotH = Math.max(100, height - top - bottom);
 
-      // Fixed manual X-axis range centered strictly at cold-cavity resonance (Delta_lambda = 0).
+      // Fixed manual X-axis span (2 * spectrumHalfSpan_pm), horizontally pannable around spectrumCenter_pm.
       // Never auto-scales with resonance shifts, scan range, or cavity linewidth.
       const xHalfRange = Math.max(0.1, Number(params.spectrumHalfSpan_pm) || 8.0);
-      const xMin = -xHalfRange;
-      const xMax = +xHalfRange;
+      const xCenter = Number(params.spectrumCenter_pm) || 0.0;
+      const xMin = xCenter - xHalfRange;
+      const xMax = xCenter + xHalfRange;
       const yMin = -0.04;
       const yMax = 1.08;
 
@@ -954,6 +1244,7 @@
 
       xTicks.forEach((xv) => {
         const px = mapX(xv);
+        if (px < left - 1 || px > left + plotW + 1) return;
         ctx.strokeStyle = Math.abs(xv) < 1e-9 ? theme.zeroLine : theme.grid;
         ctx.lineWidth = Math.abs(xv) < 1e-9 ? 1.25 : 1;
         ctx.beginPath();
@@ -965,16 +1256,18 @@
         ctx.textAlign = 'center';
         ctx.textBaseline = 'top';
         const dec = xHalfRange < 1 ? 2 : xHalfRange < 5 ? 1 : 0;
-        ctx.fillText(Math.abs(xv) < 1e-9 ? '0 (λ₀)' : `${xv > 0 ? '+' : ''}${formatNum(xv, dec)}`, px, top + plotH + 6);
+        ctx.fillText(Math.abs(xv) < 1e-9 ? '0 (λ₀)' : `${xv > 0 ? '+' : ''}${formatNum(xv, dec)}`, px, top + plotH + 5);
       });
 
-      // Center marker label at top (Delta_lambda = 0)
+      // Center marker label at top (Delta_lambda = 0), guarded within plot horizontal bounds
       const centerTopX = mapX(0);
-      ctx.font = `10px ${FONT_MONO}`;
-      ctx.fillStyle = theme.textMuted;
-      ctx.textAlign = 'center';
-      ctx.textBaseline = 'bottom';
-      ctx.fillText(tr.coldCenterLabel, centerTopX, top - 3);
+      if (centerTopX >= left + 26 && centerTopX <= left + plotW - 26) {
+        ctx.font = `10px ${FONT_MONO}`;
+        ctx.fillStyle = theme.textMuted;
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'bottom';
+        ctx.fillText(tr.coldCenterLabel, centerTopX, top - 3);
+      }
 
       // Clip inside plot area
       ctx.save();
@@ -1227,16 +1520,70 @@
       // Top inline legend inside spectrum header
       this._drawSpectrumLegend(ctx, left, 10, plotW, theme, tr);
 
-      // Bottom X-axis title & Left Y-axis title
-      ctx.font = `500 11px ${FONT_SANS}`;
+      // Bottom X-axis title + Horizontal X-axis Constant-Span Knurled Pan Thumbwheel
+      ctx.font = `500 10.5px ${FONT_SANS}`;
       ctx.fillStyle = theme.textSecondary;
       ctx.textAlign = 'center';
       ctx.textBaseline = 'top';
       ctx.fillText(
         tr.specXAxisTitle(`${resShift >= 0 ? '+' : ''}${resShift.toFixed(2)}`),
         left + plotW / 2,
-        top + plotH + 24
+        top + plotH + 21
       );
+
+      const fullSpan = 2 * xHalfRange;
+      const hasXOff = Math.abs(xCenter) > 1e-5;
+      const xWheelW = Math.min(132, Math.max(84, plotW * 0.34));
+      const xWheelH = 13;
+      const xWheelX = left + plotW / 2 - xWheelW / 2;
+      const xWheelY = top + plotH + 39;
+
+      this._drawHorizontalThumbwheel(
+        ctx,
+        xWheelX,
+        xWheelY,
+        xWheelW,
+        xWheelH,
+        xCenter / Math.max(1e-9, fullSpan),
+        hasXOff,
+        theme
+      );
+
+      ctx.font = `500 10px ${FONT_MONO}`;
+      ctx.fillStyle = hasXOff ? theme.cursorLine : theme.textMuted;
+      ctx.textAlign = 'right';
+      ctx.textBaseline = 'middle';
+      const centerTag = hasXOff
+        ? `${xCenter >= 0 ? '+' : ''}${xCenter.toFixed(1)}pm`
+        : tr.wheelXLabel;
+      ctx.fillText(centerTag, xWheelX - 6, xWheelY + xWheelH / 2);
+
+      let xResetBox = null;
+      if (hasXOff) {
+        const rx = xWheelX + xWheelW + 6;
+        const ry = xWheelY - 0.5;
+        const rw = 26;
+        const rh = 14;
+        ctx.fillStyle = theme.disabledPillBg;
+        ctx.strokeStyle = theme.cursorLine;
+        ctx.lineWidth = 1;
+        this._roundRect(ctx, rx, ry, rw, rh, 4);
+        ctx.fill();
+        ctx.stroke();
+        ctx.font = `600 9.5px ${FONT_MONO}`;
+        ctx.fillStyle = theme.cursorLine;
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText(tr.wheelReset, rx + rw / 2, ry + rh / 2 + 0.5);
+        xResetBox = { x: rx, y: ry, w: rw, h: rh };
+      }
+
+      this._xWheelBox = {
+        xCenter,
+        fullSpan,
+        wheel: { x: xWheelX - 3, y: xWheelY - 3, w: xWheelW + 6, h: xWheelH + 6 },
+        reset: xResetBox
+      };
 
       ctx.save();
       ctx.translate(13, top + plotH / 2);
@@ -1244,6 +1591,99 @@
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
       ctx.fillText(tr.yAxisTrans, 0, 0);
+      ctx.restore();
+    }
+
+    _drawVerticalThumbwheel(ctx, x, y, w, h, normShift, active, theme) {
+      ctx.save();
+      ctx.fillStyle = theme.disabledPillBg;
+      ctx.strokeStyle = active ? theme.cursorLine : theme.border;
+      ctx.lineWidth = active ? 1.2 : 1.0;
+      this._roundRect(ctx, x, y, w, h, 5);
+      ctx.fill();
+      ctx.stroke();
+
+      // Clip inside capsule for rolling knurled grip grooves
+      ctx.beginPath();
+      this._roundRect(ctx, x + 1, y + 6, w - 2, h - 12, 3);
+      ctx.clip();
+
+      const spacing = 5;
+      // Moving axis upward (+normShift) rolls ridges upward smoothly
+      const phase = (((-normShift * 28) % spacing) + spacing) % spacing;
+      ctx.strokeStyle = active ? theme.cursorLine : theme.zeroLine;
+      ctx.lineWidth = 1.1;
+      for (let gy = y + 6 + phase; gy <= y + h - 6; gy += spacing) {
+        ctx.beginPath();
+        ctx.moveTo(x + 3, gy);
+        ctx.lineTo(x + w - 3, gy);
+        ctx.stroke();
+      }
+      ctx.restore();
+
+      // Top & bottom micro chevrons
+      ctx.save();
+      ctx.fillStyle = active ? theme.cursorLine : theme.textMuted;
+      const cx = x + w / 2;
+      ctx.beginPath();
+      ctx.moveTo(cx, y + 2.2);
+      ctx.lineTo(cx - 2.4, y + 5.2);
+      ctx.lineTo(cx + 2.4, y + 5.2);
+      ctx.closePath();
+      ctx.fill();
+
+      ctx.beginPath();
+      ctx.moveTo(cx, y + h - 2.2);
+      ctx.lineTo(cx - 2.4, y + h - 5.2);
+      ctx.lineTo(cx + 2.4, y + h - 5.2);
+      ctx.closePath();
+      ctx.fill();
+      ctx.restore();
+    }
+
+    _drawHorizontalThumbwheel(ctx, x, y, w, h, normShift, active, theme) {
+      ctx.save();
+      ctx.fillStyle = theme.disabledPillBg;
+      ctx.strokeStyle = active ? theme.cursorLine : theme.border;
+      ctx.lineWidth = active ? 1.2 : 1.0;
+      this._roundRect(ctx, x, y, w, h, 5);
+      ctx.fill();
+      ctx.stroke();
+
+      // Clip inside capsule for rolling vertical grip grooves
+      ctx.beginPath();
+      this._roundRect(ctx, x + 7, y + 1, w - 14, h - 2, 3);
+      ctx.clip();
+
+      const spacing = 5.5;
+      const phase = (((normShift * 36) % spacing) + spacing) % spacing;
+      ctx.strokeStyle = active ? theme.cursorLine : theme.zeroLine;
+      ctx.lineWidth = 1.1;
+      for (let gx = x + 7 + phase; gx <= x + w - 7; gx += spacing) {
+        ctx.beginPath();
+        ctx.moveTo(gx, y + 2.8);
+        ctx.lineTo(gx, y + h - 2.8);
+        ctx.stroke();
+      }
+      ctx.restore();
+
+      // Left & right micro chevrons
+      ctx.save();
+      ctx.fillStyle = active ? theme.cursorLine : theme.textMuted;
+      const cy = y + h / 2;
+      ctx.beginPath();
+      ctx.moveTo(x + 2.5, cy);
+      ctx.lineTo(x + 5.6, cy - 2.4);
+      ctx.lineTo(x + 5.6, cy + 2.4);
+      ctx.closePath();
+      ctx.fill();
+
+      ctx.beginPath();
+      ctx.moveTo(x + w - 2.5, cy);
+      ctx.lineTo(x + w - 5.6, cy - 2.4);
+      ctx.lineTo(x + w - 5.6, cy + 2.4);
+      ctx.closePath();
+      ctx.fill();
       ctx.restore();
     }
 

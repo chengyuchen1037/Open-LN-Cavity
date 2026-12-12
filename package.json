@@ -1,6 +1,6 @@
 {
   "name": "open-ln-cavity",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "description": "Interactive simulator for LiNbO3 WGM microcavity mode-scanning dynamics with coupled thermo-optic and photorefractive effects (Bilingual zh-CN / EN)",
   "license": "MIT",
   "author": "chengyuchen1037",
